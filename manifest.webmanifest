@@ -1,13 +1,13 @@
 {
-  "name": "Dictionary — English & Hindi",
-  "short_name": "Dictionary",
-  "description": "Offline English dictionary with Hindi meanings",
+  "name": "Ikigai Academy Dictionary",
+  "short_name": "Ikigai Dictionary",
+  "description": "Ikigai Academy offline English dictionary with Hindi meanings",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#F4F7FD",
+  "theme_color": "#13213C",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

@@ -1,9 +1,10 @@
 // Offline support: keeps the app and all word files on the phone.
 // When you change index.html, raise SHELL's number so phones pick up the new version.
-const SHELL = 'dict-shell-2';
+const SHELL = 'dict-shell-3';
 const DATA = 'dict-data-w1';   // must match "v" in meta.json
 const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'words.txt', 'meta.json',
-  'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png'];
+  'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png', 'ikigai-mark.png',
+  'outfit-600.woff2', 'outfit-700.woff2', 'archivo-400.woff2', 'archivo-600.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

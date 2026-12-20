@@ -106,7 +106,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  <div class="seg" role="tablist"><button role="tab" id="tabR" aria-selected="true">Recent</button><button role="tab" id="tabS" aria-selected="false">Saved</button></div>
  <div class="lh"><button class="lnk" id="clearAll" hidden>Clear all</button></div>
  <ul class="list" id="mine"></ul>
- <div class="foot"><div id="status">Loading words…</div><div class="prog" id="prog" hidden><i id="progBar"></i></div></div>
+ <div class="foot"><div id="status">Loading words…</div><div class="prog" id="prog" hidden><i id="progBar"></i></div><button class="lnk" id="retry" hidden>Try again</button></div>
 </main>
 
 <style>
@@ -542,46 +542,87 @@ addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); deferredPro
 $('tipX').onclick = () => { store.set('tipOff', true); $('tip').hidden = true; };
 
 /* ---------- offline download ---------- */
-let offState = { done: 0, total: 0, ok: false, err: false };
+// Saves every word file on the phone. Each file gets a time limit and several tries, so a
+// slow or dropped connection can't freeze it; it resumes when the app is reopened or comes back online.
+let offState = { done: 0, total: 0, ok: false, gone: [], failed: false }, saving = false;
+const pct = () => Math.round(100 * offState.done / offState.total);
 function setStatus() {
   const s = offState, n = META ? META.count.toLocaleString('en-IN') : '';
+  $('retry').hidden = true;
   if (s.ok) { $('status').textContent = '✓ ' + n + ' words · works offline'; $('prog').hidden = true; }
-  else if (s.err) { $('status').textContent = 'Connect to the internet once to finish saving words for offline use (' + Math.round(100 * s.done / s.total) + '% done).'; }
-  else if (s.total) { $('status').textContent = 'Saving words for offline use… ' + Math.round(100 * s.done / s.total) + '%'; $('prog').hidden = false; $('progBar').style.width = (100 * s.done / s.total) + '%'; }
+  else if (s.gone.length && !saving) {
+    $('status').textContent = 'Stopped at ' + pct() + '%: ' + s.gone.length + ' word file' + (s.gone.length > 1 ? 's are' : ' is') + ' missing from your website (' + s.gone.slice(0, 3).join(', ') + (s.gone.length > 3 ? ' and more' : '') + '). Upload ' + (s.gone.length > 1 ? 'them' : 'it') + ' to GitHub, then tap Try again.';
+    $('retry').hidden = false;
+  }
+  else if (s.failed && !saving) { $('status').textContent = 'Paused at ' + pct() + '% because the connection dropped. It will continue when you’re online.'; $('retry').hidden = false; }
+  else if (s.total) { $('status').textContent = 'Saving words for offline use… ' + pct() + '%'; $('prog').hidden = false; $('progBar').style.width = pct() + '%'; }
   offlineInfo();
 }
 function offlineInfo() {
   const s = offState, el = $('offInfo');
-  el.textContent = s.ok ? 'All words are saved on this phone. The dictionary works without internet.' : s.total ? 'Saving words: ' + Math.round(100 * s.done / s.total) + '%. Keep the app open with internet until this finishes.' : 'Offline saving is not available in this browser.';
+  el.textContent = s.ok ? 'All words are saved on this phone. The dictionary works without internet.' : s.total ? 'Saved so far: ' + pct() + '%. Keep the app open with internet until this reaches 100%.' : 'Offline saving is not available in this browser.';
   if (META) $('countLine').textContent = META.count.toLocaleString('en-IN') + ' words and phrases.';
 }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function getFile(c, u) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 40000);
+  try {
+    const r = await fetch(u + '?t=' + Date.now(), { cache: 'no-store', signal: ac.signal });
+    if (r.status === 404) return 'gone';
+    if (!r.ok) throw new Error(r.status);
+    await c.put(u, new Response(await r.blob(), { headers: { 'Content-Type': 'application/json' } }));
+    return 'ok';
+  } finally { clearTimeout(t); }
+}
 async function saveOffline() {
-  if (!('caches' in window) || !META) { setStatus(); return; }
-  const c = await caches.open('dict-data-' + META.v);
-  const urls = Array.from({ length: META.n }, (_, n) => META.v + '-' + String(n).padStart(2, '0') + '.json');
-  const missing = [];
-  for (const u of urls) if (!(await c.match(u))) missing.push(u);
-  offState = { done: urls.length - missing.length, total: urls.length, ok: !missing.length, err: false };
-  setStatus();
-  if (!missing.length) return;
-  let next = 0;
-  const worker = async () => {
-    while (next < missing.length) {
-      const u = missing[next++];
-      try { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw 0; await c.put(u, r); offState.done++; }
-      catch (e) { offState.err = true; }
-      setStatus();
+  if (saving || !META || !('caches' in window)) { if (!saving) setStatus(); return; }
+  saving = true;
+  try {
+    const c = await caches.open('dict-data-' + META.v);
+    const urls = Array.from({ length: META.n }, (_, n) => META.v + '-' + String(n).padStart(2, '0') + '.json');
+    const missing = [];
+    for (const u of urls) if (!(await c.match(u))) missing.push(u);
+    offState = { done: urls.length - missing.length, total: urls.length, ok: !missing.length, gone: [], failed: false };
+    setStatus();
+    let next = 0;
+    const worker = async () => {
+      while (next < missing.length) {
+        const u = missing[next++];
+        for (let tries = 1; ; tries++) {
+          try {
+            const res = await getFile(c, u);
+            if (res === 'ok') offState.done++; else offState.gone.push(u);
+            break;
+          } catch (e) {
+            if (tries >= 4 || !navigator.onLine) { offState.failed = true; break; }
+            await wait(1500 * tries);
+          }
+        }
+        setStatus();
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    offState.gone.sort();
+    if (offState.done === offState.total) {
+      offState.ok = true;
+      try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
     }
-  };
-  await Promise.all([worker(), worker(), worker()]);
-  if (offState.done === offState.total) { offState.ok = true; offState.err = false; try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {} }
+  } catch (e) { offState.failed = true; }
+  saving = false;
   setStatus();
 }
+$('retry').onclick = () => saveOffline();
 addEventListener('online', () => { if (META && !offState.ok) saveOffline(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && META && !offState.ok) saveOffline(); });
 
 /* ---------- start ---------- */
 applyTheme(); renderMine(); showTip();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;
+  // A new version of the app was uploaded: switch to it right away if the person isn't in the middle of something.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded && view === 'home' && !q.value) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 Promise.all([fetch('words.txt').then(r => r.text()), fetch('meta.json').then(r => r.json())]).then(([t, m]) => {
   L = t.split('\n'); META = m;
   renderWotd(); setStatus();

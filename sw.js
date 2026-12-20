@@ -1,6 +1,6 @@
 // Offline support: keeps the app and all word files on the phone.
 // When you change index.html, raise SHELL's number so phones pick up the new version.
-const SHELL = 'dict-shell-1';
+const SHELL = 'dict-shell-2';
 const DATA = 'dict-data-w1';   // must match "v" in meta.json
 const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'words.txt', 'meta.json',
   'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png'];
@@ -25,7 +25,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   e.respondWith(caches.match(r, { ignoreSearch: true }).then(m => m || fetch(r).then(res => {
-    if (res.ok && /\/w\d+-\d+\.json$/.test(url.pathname)) {
+    if (res.ok && !url.search && /\/w\d+-\d+\.json$/.test(url.pathname)) {
       const copy = res.clone();
       caches.open(DATA).then(c => c.put(r, copy));
     }
